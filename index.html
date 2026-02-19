@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Siarom - Gestão de Vencimentos</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #121212; color: #e0e0e0; padding: 20px; display: flex; justify-content: center; }
+        .container { width: 100%; max-width: 450px; background: #1e1e1e; padding: 25px; border-radius: 12px; border-top: 6px solid #8a2be2; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        h2 { color: #8a2be2; text-align: center; margin-bottom: 20px; text-transform: uppercase; letter-spacing: 2px; }
+        
+        label { font-size: 0.8em; color: #aaa; margin-left: 5px; }
+        input { width: 100%; padding: 12px; margin: 8px 0 15px 0; border-radius: 6px; border: 1px solid #333; background: #252525; color: white; box-sizing: border-box; }
+        input:focus { border-color: #8a2be2; outline: none; }
+        
+        button { width: 100%; padding: 12px; border-radius: 6px; border: none; background-color: #8a2be2; color: white; cursor: pointer; font-weight: bold; transition: 0.3s; }
+        button:hover { background-color: #6a1b9a; transform: translateY(-2px); }
+        .btn-clear { background-color: #333; margin-top: 10px; font-size: 0.8em; }
+        .btn-clear:hover { background-color: #ff4d4d; }
+
+        .lista { margin-top: 25px; border-top: 1px solid #333; padding-top: 15px; }
+        .item-conta { background: #2a2a2a; padding: 10px; margin-bottom: 8px; border-radius: 4px; display: flex; justify-content: space-between; align-items: center; border-left: 3px solid #8a2be2; }
+        .status { font-size: 0.7em; padding: 2px 6px; border-radius: 10px; background: #444; }
+        .status.pago { background: #2e7d32; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>SIAROM BOT</h2>
+    
+    <label>URL do Webhook (Salva Automaticamente)</label>
+    <input type="text" id="webhook" placeholder="https://discord.com/api/webhooks/..." onchange="salvarConfig()">
+    
+    <label>Nome do Serviço</label>
+    <input type="text" id="titulo" placeholder="Ex: Host VPS, Domínio, Bot">
+    
+    <label>Data de Vencimento</label>
+    <input type="date" id="dataVencimento">
+    
+    <button onclick="salvarLembrete()">AGENDAR LEMBRETE</button>
+    <button class="btn-clear" onclick="limparTudo()">LIMPAR TODOS OS DADOS</button>
+
+    <div class="lista" id="listaContas"></div>
+</div>
+
+<script>
+    // Carrega dados iniciais
+    let lembretes = JSON.parse(localStorage.getItem('lembretes')) || [];
+    document.getElementById('webhook').value = localStorage.getItem('webhook_url') || '';
+
+    function salvarConfig() {
+        localStorage.setItem('webhook_url', document.getElementById('webhook').value);
+    }
+
+    function salvarLembrete() {
+        const titulo = document.getElementById('titulo').value;
+        const data = document.getElementById('dataVencimento').value;
+
+        if (!titulo || !data) return alert("Preencha todos os campos!");
+
+        const item = {
+            id: Date.now(),
+            titulo: titulo,
+            data: data,
+            enviado: false
+        };
+
+        lembretes.push(item);
+        localStorage.setItem('lembretes', JSON.stringify(lembretes));
+        
+        // Limpar campos
+        document.getElementById('titulo').value = '';
+        document.getElementById('dataVencimento').value = '';
+        
+        renderizar();
+    }
+
+    function enviarDiscord(titulo, data, id) {
+        const url = localStorage.getItem('webhook_url');
+        if(!url) return;
+
+        const msg = {
+            embeds: [{
+                title: "⚠️ AVISO DE PAGAMENTO",
+                description: `O serviço **${titulo}** vence hoje!\n📅 Data: **${data.split('-').reverse().join('/')}**`,
+                color: 9055994,
+                footer: { text: "Sistema de Gestão Siarom" },
+                timestamp: new Date()
+            }]
+        };
+
+        fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(msg)
+        }).then(() => {
+            // Marcar como enviado no array original
+            const index = lembretes.findIndex(l => l.id === id);
+            if(index !== -1) {
+                lembretes[index].enviado = true;
+                localStorage.setItem('lembretes', JSON.stringify(lembretes));
+                renderizar();
+            }
+        });
+    }
+
+    function verificarDatas() {
+        const hoje = new Date().toISOString().split('T')[0];
+        lembretes.forEach(l => {
+            if (l.data === hoje && !l.enviado) {
+                enviarDiscord(l.titulo, l.data, l.id);
+            }
+        });
+    }
+
+    function limparTudo() {
+        if(confirm("Deseja apagar todos os lembretes?")) {
+            lembretes = [];
+            localStorage.removeItem('lembretes');
+            renderizar();
+        }
+    }
+
+    function renderizar() {
+        const lista = document.getElementById('listaContas');
+        lista.innerHTML = lembretes.map(l => {
+            const dataBr = l.data.split('-').reverse().join('/');
+            return `
+                <div class="item-conta">
+                    <div>
+                        <strong>${l.titulo}</strong><br>
+                        <small>${dataBr}</small>
+                    </div>
+                    <span class="status ${l.enviado ? 'pago' : ''}">${l.enviado ? 'Enviado ✅' : 'Pendente'}</span>
+                </div>
+            `;
+        }).join('');
+    }
+
+    // Verifica a cada 30 segundos
+    setInterval(verificarDatas, 30000);
+    renderizar();
+    verificarDatas(); // Verifica assim que abre a página
+</script>
+</body>
+</html>
